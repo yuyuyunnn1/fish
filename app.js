@@ -5,6 +5,21 @@ const KEY = {
   peerName:'home_peerName', msgs:'home_msgs',
   anniversary:'home_anniversary', distEl:'home_distEl',
 };
+const MO_PEER_POSTS = [
+  '今天也路过那家店，没进去。',
+  '深夜的风有点凉。',
+  '有人问我最近怎么样，我说挺好的。',
+  '把想说的话都删掉了。',
+  '今天的天很蓝，可惜你没看到。',
+  '一个人吃饭，好像也习惯了。',
+  '听了那首歌，一下子就想起你了。',
+  '最近睡得很晚，但也没在想什么。'
+];
+function moPeerComment() {
+  const pool = getAllItems().filter(c => c.enabled).map(c => c.text).filter(Boolean);
+  if (pool.length) return pool[Math.floor(Math.random() * pool.length)];
+  return MO_PEER_CMTS[Math.floor(Math.random() * MO_PEER_CMTS.length)];
+}
 const EMOJI_KEY = 'home_emojis';
 const BG_KEY = 'home_chatBg';
 
@@ -29,15 +44,23 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v,a,b) => Math.min(b, Math.max(a,v));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+const dcMonths = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sept','Oct','Nov','Dec'];
+const dcWeekL = ['S','S','M','TUE','W','T','F'];
+
 function tick() {
   const d = new Date(), h = d.getHours();
-  $('time').textContent = `${pad(h % 12 || 12)}:${pad(d.getMinutes())}`;
-  $('weekday').textContent = days[d.getDay()];
-  [...$('week').children].forEach((s,i) => {
-    const dayNum = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay() + i).getDate();
-    s.children[1].textContent = dayNum;
-    s.classList.toggle('on', i === d.getDay());
-  });
+  const tEl = $('time'); if (tEl) tEl.textContent = `${pad(h % 12 || 12)}:${pad(d.getMinutes())}`;
+  const wEl = $('weekday'); if (wEl) wEl.textContent = days[d.getDay()];
+
+  const dcM = $('dcMonth'); if (dcM) dcM.textContent = dcMonths[d.getMonth()];
+  const dcD = $('dcDays');
+  if (dcD) {
+    const today = d.getDay();
+    dcD.innerHTML = dcWeekL.map((w, i) => {
+      const num = new Date(d.getFullYear(), d.getMonth(), d.getDate() - today + i).getDate();
+      return `<span class="dc-d${i === today ? ' on' : ''}"><em>${w}</em><b>${num}</b></span>`;
+    }).join('');
+  }
 }
 tick();
 setInterval(tick, 1000);
@@ -75,6 +98,48 @@ function applyImgs() {
 }
 applyImgs();
 
+/* ===== U WIDGETS ===== */
+const UW_KEY = 'home_uWidgets';
+let uData = JSON.parse(ls.get(UW_KEY) || 'null') || {
+  L: { ava:'', text:'所以我出现了' },
+  R: { ava:'', text:'我許願天使降臨' }
+};
+function saveU() { ls.set(UW_KEY, JSON.stringify(uData)); }
+
+function renderU() {
+  const box = $('uChat');
+  if (!box) return;
+  box.innerHTML = ['L','R'].map(side => {
+    const d = uData[side] || {ava:'', text:''};
+    return `
+      <div class="u-line ${side === 'R' ? 'r' : ''}" style="${side === 'R' ? 'margin-top:-10px' : ''}">
+        <div class="u-ava" data-side="${side}"
+             style="${d.ava ? `background-image:url('${d.ava}')` : ''}"></div>
+        <div class="u-bub" contenteditable="true" data-side="${side}"
+             data-ph="输入文字">${esc(d.text || '')}</div>
+      </div>`;
+  }).join('');
+
+  box.querySelectorAll('.u-ava').forEach(el => {
+    el.addEventListener('click', () => {
+      currentImgTarget = 'u_' + el.dataset.side;
+      $('filePicker').click();
+    });
+  });
+
+  box.querySelectorAll('.u-bub').forEach(el => {
+    el.addEventListener('blur', () => {
+      const side = el.dataset.side;
+      uData[side].text = el.textContent.trim();
+      saveU();
+    });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+    });
+  });
+}
+renderU();
+
 function compressImage(file, maxSide, cb) {
   const reader = new FileReader();
   reader.onload = ev => {
@@ -99,9 +164,15 @@ $('filePicker').addEventListener('change', e => {
   const file = e.target.files[0];
   if (!file || !currentImgTarget) return;
   compressImage(file, 1280, data => {
-    imgMap[currentImgTarget] = data;
-    ls.set(KEY.imgs, JSON.stringify(imgMap));
-    applyImgs();
+    if (currentImgTarget === 'u_L' || currentImgTarget === 'u_R') {
+      const side = currentImgTarget.slice(2);
+      uData[side].ava = data;
+      saveU(); renderU();
+    } else {
+      imgMap[currentImgTarget] = data;
+      ls.set(KEY.imgs, JSON.stringify(imgMap));
+      applyImgs();
+    }
   });
   e.target.value = '';
 });
@@ -117,12 +188,21 @@ if (ls.get(KEY.distEl)) distEl.textContent = ls.get(KEY.distEl);
 distEl.addEventListener('blur', () => ls.set(KEY.distEl, distEl.textContent));
 
 let playing = false;
-$('playBtn').onclick = () => {
+function dcSyncPlayIcon() {
+  const el = $('dcPlayIcon'); if (!el) return;
+  el.innerHTML = playing
+    ? '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>'
+    : '<path d="M8 5l11 7-11 7z"/>';
+}
+$('dcPlay').onclick = () => {
   playing = !playing;
-  $('cover').classList.toggle('spin', playing);
-  $('playIcon').innerHTML = playing ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4l13 8-13 8z"/>';
+  const cv = document.querySelector('.dc-cover');
+  if (cv) cv.classList.toggle('spin', playing);
+  dcSyncPlayIcon();
 };
-$('heartBtn').onclick = () => $('heartBtn').classList.toggle('liked');
+$('dcPrev').onclick = () => showToast('上一首');
+$('dcNext').onclick = () => showToast('下一首');
+dcSyncPlayIcon();
 
 function openPage(id)  { $(id).classList.add('open'); }
 function closePage(id) { $(id).classList.remove('open'); }
@@ -138,6 +218,159 @@ document.querySelectorAll('[data-close]').forEach(btn => {
 $('openChat') .addEventListener('click', () => { renderMsgs(); openPage('chatPage'); $('phone').classList.add('chat-open'); });
 $('openCards').addEventListener('click', () => { renderCardsPage(); openPage('cardsPage'); });
 $('openSet')  .addEventListener('click', () => openPage('setPage'));
+$('openMoments').addEventListener('click', () => {
+  openPage('momentsPage');
+  $('phone').classList.add('chat-open');
+  try { renderMoments(); } catch (e) { console.error(e); }
+});
+
+/* ===== 网易云 ===== */
+let mCurSong = null;
+
+document.querySelectorAll('.apps .app')[3].addEventListener('click', () => {
+  openPage('musicPage');
+  $('phone').classList.add('chat-open');
+  renderMusicPage();
+});
+
+function renderMusicPage() {
+  const saved = JSON.parse(ls.get('home_curSong') || 'null');
+  if (saved) {
+    $('mName').textContent = saved.name || '';
+    $('mArtist').textContent = saved.artist || '';
+    $('mCover').style.backgroundImage = saved.cover ? `url("${saved.cover}")` : '';
+    $('mPlayer').style.display = 'flex';
+    syncMPlayIcon(ls.get('home_playing') === '1');
+  }
+}
+
+$('mSearchInput').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const kw = $('mSearchInput').value.trim();
+  if (!kw) return;
+  window.open('https://music.163.com/#/search/m/?s=' + encodeURIComponent(kw), '_blank');
+});
+
+$('mPlayBtn').addEventListener('click', () => {
+  const on = ls.get('home_playing') !== '1';
+  ls.set('home_playing', on ? '1' : '0');
+  syncMPlayIcon(on);
+  updateChipStatus(on);
+});
+
+function syncMPlayIcon(on) {
+  const el = $('mPlayIcon'); if (!el) return;
+  el.innerHTML = on
+    ? '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>'
+    : '<path d="M8 5l11 7-11 7z"/>';
+}
+
+function updateChipStatus(playing) {
+  const chip = document.querySelector('.chip');
+  if (!chip) return;
+  if (playing) {
+    chip.innerHTML = '🎧 <div class="wave"><i></i><i></i><i></i><i></i><i></i></div> 听歌中';
+  } else {
+    chip.innerHTML = '🎵 未放曲';
+  }
+  const song = JSON.parse(ls.get('home_curSong') || 'null');
+  const cover = song && song.cover ? song.cover : null;
+  if (cover) {
+    document.documentElement.style.setProperty('--cover', `url("${cover}")`);
+    imgMap.cover = cover;
+    ls.set(KEY.imgs, JSON.stringify(imgMap));
+  }
+  const dcTitle = $('dcTitle');
+  const dcSub = $('dcSub');
+  if (song) {
+    if (dcTitle) dcTitle.textContent = song.name || 'YOU MAKE ME SAD';
+    if (dcSub) dcSub.textContent = song.artist || 'LOVELY BOMB';
+  }
+  const cv = document.querySelector('.dc-cover');
+  if (cv) cv.classList.toggle('spin', playing);
+}
+
+// 手动设置当前歌曲
+$('mResultList').addEventListener('click', () => {});
+
+// 长按封面手动输入歌曲信息
+$('mCover') && $('mCover').addEventListener('click', () => {
+  const name = prompt('歌曲名', (JSON.parse(ls.get('home_curSong')||'null')||{}).name || '');
+  if (name === null) return;
+  const artist = prompt('歌手', (JSON.parse(ls.get('home_curSong')||'null')||{}).artist || '');
+  if (artist === null) return;
+  const song = { name: name.trim(), artist: artist.trim(), cover: (JSON.parse(ls.get('home_curSong')||'null')||{}).cover || '' };
+  ls.set('home_curSong', JSON.stringify(song));
+  $('mName').textContent = song.name;
+  $('mArtist').textContent = song.artist;
+  $('mPlayer').style.display = 'flex';
+  updateChipStatus(ls.get('home_playing') === '1');
+});
+
+$('mSearchInput').addEventListener('keydown', async e => {
+  if (e.key !== 'Enter') return;
+  const kw = e.target.value.trim();
+  if (!kw) return;
+  const box = $('mResultList');
+  box.innerHTML = '<div class="search-empty">搜索中...</div>';
+  try {
+    const r = await fetch(`${NCM_API}/search?keywords=${encodeURIComponent(kw)}&limit=30`);
+    const d = await r.json();
+    const list = (d.result && d.result.songs) || [];
+    if (!list.length) { box.innerHTML = '<div class="search-empty">没有结果</div>'; return; }
+    box.innerHTML = list.map(s => `
+      <div class="m-song" data-id="${s.id}">
+        <img src="">
+        <div>
+          <b>${esc(s.name)}</b>
+          <span>${esc((s.artists||s.ar||[]).map(a=>a.name).join(' / '))}</span>
+        </div>
+      </div>`).join('');
+    box.querySelectorAll('.m-song').forEach(el => {
+      el.addEventListener('click', () => playSong(list.find(x => String(x.id) === el.dataset.id)));
+    });
+  } catch (err) {
+    box.innerHTML = '<div class="search-empty">连不上后端，请确认 127.0.0.1:3000 已启动</div>';
+  }
+});
+
+async function playSong(song) {
+  if (!song) return;
+  const id = song.id;
+  try {
+    const r = await fetch(`${NCM_API}/song/url?id=${id}`);
+    const d = await r.json();
+    const url = d.data && d.data[0] && d.data[0].url;
+    if (!url) return showToast('这首歌没有播放地址');
+    mCurSong = song;
+    $('mName').textContent = song.name;
+    $('mArtist').textContent = (song.artists||song.ar||[]).map(a=>a.name).join(' / ');
+    const cover = (song.album && song.album.picUrl) || (song.al && song.al.picUrl) || '';
+    $('mCover').style.backgroundImage = cover ? `url("${cover}")` : '';
+    $('mPlayer').style.display = 'flex';
+    const a = $('mAudio');
+    a.src = url;
+    a.play();
+    syncMPlayIcon(true);
+  } catch {
+    showToast('播放失败，检查后端');
+  }
+}
+
+function syncMPlayIcon(on) {
+  $('mPlayIcon').innerHTML = on
+    ? '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>'
+    : '<path d="M8 5l11 7-11 7z"/>';
+}
+
+$('mPlayBtn').addEventListener('click', () => {
+  const a = $('mAudio');
+  if (a.paused) { a.play(); syncMPlayIcon(true); }
+  else { a.pause(); syncMPlayIcon(false); }
+});
+
+$('mAudio').addEventListener('ended', () => syncMPlayIcon(false));
+
 
 const dockItems = [...document.querySelectorAll('.dock .dicon')];
 function setNav(i) { dockItems.forEach((d,k) => d.classList.toggle('active', k === i)); }
@@ -336,7 +569,8 @@ $('delAllBtn').addEventListener('click', () => {
 const cfg = Object.assign({
   cMin:1, cMax:3, wMin:4, wMax:20, prob:50,
   quoteProb:30, peerTfProb:20, peerTfAmts:'5.20,13.14,52',
-  patProb:30, callProb:10, callAnswerProb:60, peerInitMsgProb:30
+  patProb:30, callProb:10, callAnswerProb:60, peerInitMsgProb:30,
+  momPostProb:20, momCommentProb:15, momLikeProb:25, momReplyProb:15
 }, JSON.parse(ls.get('home_chatCfg')||'{}'));
 
 function saveCfg() { ls.set('home_chatCfg', JSON.stringify(cfg)); }
@@ -352,6 +586,10 @@ function syncCfgUI() {
   $('patProb').value = cfg.patProb; $('patProbVal').textContent = cfg.patProb+'%';
   $('callProb').value = cfg.callProb; $('callProbVal').textContent = cfg.callProb+'%';
   $('callAnswerProb').value = cfg.callAnswerProb; $('callAnswerProbVal').textContent = cfg.callAnswerProb+'%';
+$('momPostProb').value = cfg.momPostProb; $('momPostProbVal').textContent = cfg.momPostProb+'%';
+  $('momCommentProb').value = cfg.momCommentProb; $('momCommentProbVal').textContent = cfg.momCommentProb+'%';
+  $('momLikeProb').value = cfg.momLikeProb; $('momLikeProbVal').textContent = cfg.momLikeProb+'%';
+  $('momReplyProb').value = cfg.momReplyProb; $('momReplyProbVal').textContent = cfg.momReplyProb+'%';
   if ($('peerInitMsgProb')) { $('peerInitMsgProb').value = cfg.peerInitMsgProb; $('peerInitMsgProbVal').textContent = cfg.peerInitMsgProb+'%'; }
 }
 syncCfgUI();
@@ -384,6 +622,12 @@ $('patProb').addEventListener('input', () => { cfg.patProb=parseInt($('patProb')
 $('callProb').addEventListener('input', () => { cfg.callProb=parseInt($('callProb').value); saveCfg(); syncCfgUI(); });
 $('callAnswerProb').addEventListener('input', () => { cfg.callAnswerProb=parseInt($('callAnswerProb').value); saveCfg(); syncCfgUI(); });
 if ($('peerInitMsgProb')) $('peerInitMsgProb').addEventListener('input', () => { cfg.peerInitMsgProb=parseInt($('peerInitMsgProb').value); saveCfg(); syncCfgUI(); });
+
+/* 朋友圈概率 */
+$('momPostProb').addEventListener('input', () => { cfg.momPostProb=parseInt($('momPostProb').value); saveCfg(); syncCfgUI(); });
+$('momCommentProb').addEventListener('input', () => { cfg.momCommentProb=parseInt($('momCommentProb').value); saveCfg(); syncCfgUI(); });
+$('momLikeProb').addEventListener('input', () => { cfg.momLikeProb=parseInt($('momLikeProb').value); saveCfg(); syncCfgUI(); });
+$('momReplyProb').addEventListener('input', () => { cfg.momReplyProb=parseInt($('momReplyProb').value); saveCfg(); syncCfgUI(); });
 
 $('backupBtn').addEventListener('click', () => {
   const data = {};
@@ -1109,12 +1353,27 @@ $('nbBanner').addEventListener('touchmove', e => {
 
 $('testBannerBtn').addEventListener('click', () => {
   showNotificationBanner(getPeerName(), '这是一条测试消息内容', imgMap.peer || '', true);
-});// 横幅点击进入聊天
+});
+
+$('momentsPage').querySelector('.mm-back').addEventListener('click', () => {
+  closePage('momentsPage');
+  $('phone').classList.remove('chat-open');
+  setNav(0);
+});
+
+// 横幅点击进入聊天
 $('nbBanner').addEventListener('click', () => {
-  renderMsgs();
-  openPage('chatPage');
-  $('phone').classList.add('chat-open');
+  const msg = $('nbMsg').textContent || '';
   $('nbBanner').classList.remove('show');
+  if (msg === '发布了新动态' || msg === '赞了你的朋友圈' || msg === '评论了你的朋友圈' || msg === '回复了你的评论') {
+    openPage('momentsPage');
+    $('phone').classList.add('chat-open');
+    try { renderMoments(); } catch(e) { console.error(e); }
+  } else {
+    renderMsgs();
+    openPage('chatPage');
+    $('phone').classList.add('chat-open');
+  }
 });
 // ===== 气泡文字自定义 =====
 function applyBubTexts() {
@@ -1209,3 +1468,343 @@ window.jumpToMsg = (idx, kw) => {
     });
   }, 100);
 };
+/* ===== 朋友圈 ===== */
+const MO_KEY = 'home_moments';
+
+let moData = JSON.parse(ls.get(MO_KEY) || 'null') || { posts:[], interact:[], lastPeerPost:0 };
+if (!Array.isArray(moData.posts))    moData.posts = [];
+if (!Array.isArray(moData.interact)) moData.interact = [];
+if (!moData.lastPeerPost) moData.lastPeerPost = 0;
+
+function saveMo() { ls.set(MO_KEY, JSON.stringify(moData)); }
+
+function moSelfName() {
+  const s = (ls.get(KEY.name) || ($('nameEl') ? $('nameEl').textContent : '') || '喻').trim();
+  return s || '喻';
+}
+function moSelfHandle() {
+  const b = (ls.get(KEY.bio) || ($('bioEl') ? $('bioEl').textContent : '') || '').trim();
+  return b ? b : '@' + moSelfName();
+}
+function moSelfAva() { return imgMap.avatar || ''; }
+function moPeerAva() {
+  if (imgMap.peer) return imgMap.peer;
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--peer').trim();
+  const m = v.match(/url\(['"]?(.*?)['"]?\)/);
+  return m ? m[1] : '';
+}
+function moPeerName() { return getPeerName(); }
+function moNowTime() {
+  const d = new Date();
+  return `${d.getMonth()+1}月${d.getDate()}日 ${nowHM()}`;
+}
+
+function renderMoments() {
+  const name = moSelfName(), handle = moSelfHandle(), ava = moSelfAva();
+
+  const nEl = $('mmName'); if (nEl) nEl.textContent = name;
+  const hEl = $('mmHandle');
+  if (hEl) {
+    hEl.textContent = (ls.get('home_moments_handle') || handle);
+    hEl.style.cursor = 'text';
+    hEl.onclick = () => {
+      const v = prompt('修改朋友圈签名', hEl.textContent);
+      if (v !== null) { ls.set('home_moments_handle', v.trim()); hEl.textContent = v.trim(); }
+    };
+  }
+  const avaEl = document.querySelector('#momentsPage .mm-ava');
+  if (avaEl) avaEl.style.backgroundImage = ava ? `url("${ava}")` : '';
+  const bannerEl = document.querySelector('#momentsPage .mm-banner');
+  if (bannerEl) bannerEl.style.backgroundImage = imgMap.momentsBanner ? `url("${imgMap.momentsBanner}")` : '';
+
+  const pAva = $('mmPubAva'); if (pAva) pAva.style.backgroundImage = ava ? `url("${ava}")` : '';
+  const pName = $('mmPubName'); if (pName) pName.textContent = name;
+  const pHandle = $('mmPubHandle'); if (pHandle) pHandle.textContent = handle;
+
+  renderInteract();
+  renderMoList();
+}
+
+let mmCapsX = 0, mmCapsMoved = false;
+window.mmCapsStart = (e, el) => {
+  mmCapsMoved = false;
+  mmCapsX = (e.touches ? e.touches[0].clientX : e.clientX);
+  el.style.transition = 'none';
+};
+window.mmCapsMove = (e, el, id) => {
+  const x = (e.touches ? e.touches[0].clientX : e.clientX);
+  const dx = x - mmCapsX;
+  if (Math.abs(dx) > 4) mmCapsMoved = true;
+  if (dx < 0) el.style.transform = `translateX(${Math.max(dx, -el.offsetWidth)}px)`;
+  else el.style.transform = `translateX(${Math.min(dx, 0)}px)`;
+};
+window.mmCapsEnd = (e, el, id) => {
+  el.style.transition = 'transform .22s ease, opacity .22s ease';
+  const x = (e.changedTouches ? e.changedTouches[0].clientX : e.clientX);
+  const dx = x - mmCapsX;
+  if (Math.abs(dx) > 60) {
+    el.style.transform = 'translateX(-110%)';
+    el.style.opacity = '0';
+    setTimeout(() => {
+      moData.interact = moData.interact.filter(it => it.uid !== id);
+      saveMo(); renderInteract();
+    }, 200);
+  } else {
+    el.style.transform = 'translateX(0)';
+  }
+};
+window.mmCapsTap = (id) => {
+  if (mmCapsMoved) { mmCapsMoved = false; return; }
+  moJump(id);
+};
+
+function renderInteract() {
+  const box = $('mmInteract');
+  if (!box) return;
+  moData.interact.forEach((it, i) => { if (!it.uid) it.uid = 'old' + i + '_' + (it.postId||'') + '_' + Date.now(); });
+  saveMo();
+  const list = moData.interact.slice(-4).reverse();
+  box.innerHTML = list.map((it) => `
+    <div class="mm-caps" data-uid="${it.uid}"
+      ontouchstart="mmCapsStart(event,this)"
+      ontouchmove="mmCapsMove(event,this,'${it.uid}')"
+      ontouchend="mmCapsEnd(event,this,'${it.uid}')"
+      onclick="mmCapsTap('${it.postId}')">
+      <div class="cap-ava" style="${moPeerAva()?`background-image:url('${moPeerAva()}')`:''}"></div>
+      <div class="mm-caps-text"><b>${esc(it.name)}</b> ${esc(it.text)}</div>
+    </div>`).join('');
+}
+
+function renderMoList() {
+  const list = $('mmList');
+  if (!list) return;
+  const name = moSelfName(), ava = moSelfAva();
+  if (!moData.posts.length) {
+    list.innerHTML = `<div class="mm-empty">还没有动态<br><span>点右上角 + 发布第一条</span></div>`;
+    return;
+  }
+  list.innerHTML = moData.posts.slice().reverse().map(p => {
+    const imgs = p.imgs || [];
+    const imgHtml = imgs.length
+      ? `<div class="mm-post-imgs${imgs.length===1?' one':''}">${imgs.map(s=>`<img src="${s}">`).join('')}</div>`
+      : '';
+    const likes = p.likes || [];
+    const cms = p.comments || [];
+    const cmHtml = cms.length
+      ? `<div class="mm-post-cms">${cms.map(c=>`<div class="mm-post-cm"><b>${esc(c.name)}</b>${c.reply ? '<span class="mm-cm-r"> 回复 </span><b>'+esc(c.reply)+'</b>' : ''}：${esc(c.text)}</div>`).join('')}</div>`
+      : '';
+    const isMine = p.owner !== 'peer';
+          const ppAva = isMine ? ava : moPeerAva();
+      const ppAvaStyle = ppAva
+        ? `background-image:url('${ppAva}')`
+        : (isMine ? 'background:#e5e5e5' : 'background:#d6d6d6');
+    const ppName = isMine ? name : moPeerName();
+    return `
+      <div class="mm-post" data-pid="${p.id}">
+        <div class="mm-post-head">
+          <div class="mm-post-ava" style="${ppAvaStyle}"></div>
+          <div class="mm-post-id">
+            <div class="mm-post-name">${esc(ppName)}</div>
+            <div class="mm-post-handle">${esc(p.time)}</div>
+          </div>
+          <button class="mm-post-x" onclick="moDel('${p.id}')"><svg viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
+        </div>
+        ${p.text ? `<div class="mm-post-text">${esc(p.text)}</div>` : ''}
+        ${imgHtml}
+        <div class="mm-post-acts">
+          <button class="mm-act${p.liked?' on':''}" onclick="moLike('${p.id}')">
+            <svg viewBox="0 0 24 24"><path d="M12 20.2S3.6 15 3.6 9.5A4.9 4.9 0 0112 5.7a4.9 4.9 0 018.4 3.8c0 5.5-8.4 10.7-8.4 10.7z"/></svg>
+            ${likes.length || '赞'}
+          </button>
+          <button class="mm-act" onclick="moCmt('${p.id}')">
+            <svg viewBox="0 0 24 24"><path d="M12 3.5c-5.3 0-9.5 3.5-9.5 7.8 0 2.4 1.4 4.6 3.6 6.1l-.8 3.5 4-2.1c.9.2 1.8.3 2.7.3 5.3 0 9.5-3.5 9.5-7.8S17.3 3.5 12 3.5z"/></svg>
+            评论
+          </button>
+        </div>
+        ${likes.length ? `<div class="mm-post-likes">♥ ${likes.map(n=>esc(n)).join('、')}</div>` : ''}
+        ${cmHtml}
+      </div>`;
+  }).join('');
+}
+
+window.moLike = id => {
+  const p = moData.posts.find(x => String(x.id) === String(id));
+  if (!p) return;
+  p.liked = !p.liked;
+  p.likes = p.likes || [];
+  const n = moSelfName();
+  if (p.liked) { if (!p.likes.includes(n)) p.likes.push(n); }
+  else p.likes = p.likes.filter(x => x !== n);
+  saveMo(); renderMoments();
+};
+
+window.moDel = id => {
+  if (!confirm('删除这条动态？')) return;
+  moData.posts = moData.posts.filter(x => String(x.id) !== String(id));
+  moData.interact = moData.interact.filter(x => String(x.postId) !== String(id));
+  saveMo(); renderMoments();
+};
+
+window.moCmt = id => {
+  const p = moData.posts.find(x => String(x.id) === String(id));
+  if (!p) return;
+  const t = prompt('说点什么：');
+  if (!t || !t.trim()) return;
+  p.comments = p.comments || [];
+  p.comments.push({ name: moSelfName(), text: t.trim() });
+  saveMo(); renderMoments();
+
+  if (Math.random() * 100 < cfg.momReplyProb) {
+    setTimeout(() => {
+      const pp = moData.posts.find(x => String(x.id) === String(id));
+      if (!pp) return;
+      const r = moPeerComment();
+      pp.comments.push({ name: moPeerName(), reply: moSelfName(), text: r });
+      moData.interact.push({ uid: 'i'+Date.now(), type:'comment', name: moPeerName(), text:`回复了你：${r}`, postId: id });
+      moData.interact = moData.interact.slice(-20);
+      saveMo(); renderMoments();
+      if (!$('momentsPage').classList.contains('open')) {
+        showNotificationBanner(moPeerName(), '回复了你的评论', imgMap.peer || '', false);
+      }
+    }, rand(3, 10) * 1000);
+  }
+};
+
+function moJump(id) {
+  const posts = moData.posts.slice().reverse();
+  const domIdx = posts.findIndex(p => String(p.id) === String(id));
+  if (domIdx < 0) return;
+  const els = $('mmList').querySelectorAll('.mm-post');
+  const el = els[domIdx];
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.style.transition = 'box-shadow .3s';
+  el.style.boxShadow = '0 0 0 2px #111, 0 8px 24px rgba(0,0,0,.12)';
+  setTimeout(() => { el.style.boxShadow = ''; }, 1800);
+}
+
+/* ---------- 发布 ---------- */
+let mmPubImgs = [];
+
+function renderPubImgs() {
+  const box = $('mmPubImgs'); if (!box) return;
+  box.innerHTML = mmPubImgs.map((s,i) =>
+    `<div class="mm-pub-img"><img src="${s}"><button onclick="event.stopPropagation();rmPubImg(${i})">×</button></div>`
+  ).join('');
+}
+window.rmPubImg = i => { mmPubImgs.splice(i,1); renderPubImgs(); };
+
+function openPubPanel() {
+  mmPubImgs = [];
+  const ta = $('mmPubText'); if (ta) ta.value = '';
+  renderPubImgs();
+  try { renderMoments(); } catch(e) { console.error(e); }
+  const bg = $('mmPubBg'); if (bg) bg.classList.add('show');
+  setTimeout(() => { const t = $('mmPubText'); if (t) t.focus(); }, 280);
+}
+
+$('mmOpenPub').addEventListener('click', openPubPanel);
+$('mmPubClose').addEventListener('click', () => $('mmPubBg').classList.remove('show'));
+$('mmPubBg').addEventListener('click', e => { if (e.target === $('mmPubBg')) $('mmPubBg').classList.remove('show'); });
+
+$('mmPubImgBtn').addEventListener('click', () => {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    compressImage(f, 1080, data => { mmPubImgs.push(data); renderPubImgs(); });
+  };
+  inp.click();
+});
+$('mmPubClear').addEventListener('click', () => {
+  $('mmPubText').value = '';
+  mmPubImgs = [];
+  renderPubImgs();
+});
+
+const mmPublishBtn = $('mmPublish');
+if (mmPublishBtn) mmPublishBtn.addEventListener('click', () => {
+  const text = $('mmPubText').value.trim();
+  if (!text && !mmPubImgs.length) return showToast('写点什么吧');
+  const id = 'p' + Date.now();
+  moData.posts.push({
+    id, owner:'me', text, imgs: mmPubImgs.slice(), time: moNowTime(),
+    likes: [], comments: [], liked: false
+  });
+  saveMo();
+  $('mmPubBg').classList.remove('show');
+  renderMoments();
+  showToast('已发布');
+  const sc = $('mmScroll'); if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' });
+
+  const n = moPeerName();
+  if (Math.random()*100 < cfg.momLikeProb) {
+    setTimeout(() => {
+      const p = moData.posts.find(x => x.id === id);
+      if (!p) return;
+      p.likes = p.likes || [];
+      if (!p.likes.includes(n)) p.likes.push(n);
+      moData.interact.push({ type:'like', name:n, text:'赞了你的朋友圈', postId:id });
+      moData.interact = moData.interact.slice(-20);
+      saveMo(); renderMoments();
+      if (!$('momentsPage').classList.contains('open')) {
+        showNotificationBanner(n, '赞了你的朋友圈', imgMap.peer || '', false);
+      }
+    }, rand(3, 9) * 1000);
+  }
+  if (Math.random()*100 < cfg.momCommentProb) {
+    setTimeout(() => {
+      const p = moData.posts.find(x => x.id === id);
+      if (!p) return;
+      const t = moPeerComment();
+      p.comments = p.comments || [];
+      p.comments.push({ name:n, text:t });
+      moData.interact.push({ type:'comment', name:n, text:`评论了你：${t}`, postId:id });
+      moData.interact = moData.interact.slice(-20);
+      saveMo(); renderMoments();
+      if (!$('momentsPage').classList.contains('open')) {
+        showNotificationBanner(n, '评论了你的朋友圈', imgMap.peer || '', false);
+      }
+    }, rand(6, 16) * 1000);
+  }
+});
+
+/* ---------- 对方主动发朋友圈 ---------- */
+function moPeerComposeText() {
+  const pool = getAllItems().filter(c => c.enabled).map(c => c.text).filter(Boolean);
+  if (!pool.length) return '';
+  const n = 2 + Math.floor(Math.random() * 4); // 2~5 句
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    parts.push(pool[Math.floor(Math.random() * pool.length)]);
+  }
+  return parts.join('');
+}
+
+function peerPublishMoment() {
+  const text = moPeerComposeText();
+  if (!text) return;
+  const id = 'pp' + Date.now();
+  moData.posts.push({
+    id, owner:'peer', text, imgs: [], time: moNowTime(),
+    likes: [], comments: [], liked: false
+  });
+  moData.lastPeerPost = Date.now();
+  saveMo();
+  if ($('momentsPage').classList.contains('open')) {
+    renderMoments();
+  } else {
+    showNotificationBanner(moPeerName(), '发布了新动态', imgMap.peer || '', false);
+  }
+}
+
+setInterval(() => {
+  if (Math.random() * 100 < cfg.momPostProb) {
+    if (Date.now() - moData.lastPeerPost > 60000) peerPublishMoment();
+  }
+}, 120000);
+// 恢复听歌状态
+updateChipStatus(ls.get('home_playing') === '1');
+renderMusicPage();
+
